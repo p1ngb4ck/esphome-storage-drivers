@@ -184,7 +184,7 @@ from there.
 
 ## Branches
 
-One branch per component or change; `main` contains every branch. Base: ESPHome `dev` at `a5a75738ad`.
+One branch per component or change; `main` contains every branch. Base: ESPHome `dev` at `994a87176f`.
 
 | Branch | Change | Chips | Needs |
 |---|---|---|---|
