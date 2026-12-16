@@ -48,30 +48,30 @@ esphome-cert-store `[cert_store]`.
 
 ## Catalog
 - Components (folder on main, configuration):
-  - `sd_storage`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/sd_storage),
+  - `sd_storage`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/sd_storage),
     [configuration](CONFIGURATION.md#sd_storage)
-  - `nfs_client`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/nfs_client),
+  - `nfs_client`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/nfs_client),
     [configuration](CONFIGURATION.md#nfs_client)
-  - `ftp`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/ftp),
+  - `ftp`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/ftp),
     [configuration](CONFIGURATION.md#ftp)
-  - `s3_client`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/s3_client),
+  - `s3_client`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/s3_client),
     [configuration](CONFIGURATION.md#s3_client)
   - `binary_storage`:
-    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/binary_storage),
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/binary_storage),
     [configuration](CONFIGURATION.md#binary_storage)
-  - `spi`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/spi),
+  - `spi`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/spi),
     [configuration](CONFIGURATION.md#spi-pins-from-the-nvs)
   - `esp_ldo` (ESP32-P4):
-    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/esp_ldo)
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/esp_ldo)
   - `preferences`:
-    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/preferences),
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/preferences),
     [configuration](CONFIGURATION.md#preferences)
-  - `nvs`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/nvs),
+  - `nvs`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/nvs),
     [configuration](CONFIGURATION.md#nvs)
   - `firmware_update`:
-    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/firmware_update),
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/firmware_update),
     [configuration](CONFIGURATION.md#firmware_update)
-  - `store_yaml`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/esphome/components/store_yaml),
+  - `store_yaml`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/store_yaml),
     [configuration](CONFIGURATION.md#store_yaml)
 - Branches ([`main`](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main) = the whole topic):
   [`pr/sd-storage`][b-sd], [`pr/nfs-client`][b-nfs], [`pr/ftp`][b-ftp], [`pr/ftp-client`][b-ftpc] (stale),
@@ -243,7 +243,7 @@ Thank you, Mallow ([youkorr](https://github.com/youkorr)) - your SD card compone
 
 ## Branch structure
 
-Each `pr/` branch holds one part of this topic on top of upstream and says in its `BRANCH.md` what it is based on.
+Every branch holds only this topic's components in `components/` (for `external_components`); the ESPHome core and every other component come from the installed ESPHome or from the topic repos named above. Each `pr/` branch holds one part of this topic and says in its `BRANCH.md` what it is based on.
 `main` holds all of them. SI = p1ngb4ck/esphome-storage-interface, CS = p1ngb4ck/esphome-cert-store.
 
 | Branch | Based on |
