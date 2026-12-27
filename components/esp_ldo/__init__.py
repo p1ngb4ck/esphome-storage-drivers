@@ -38,6 +38,8 @@ def validate_ldo_voltage(value: Any) -> str | float:
 
 def validate_ldo_config(config: ConfigType) -> ConfigType:
     channel = config[CONF_CHANNEL]
+    if channel == 0:
+        return config
     allow_internal = config[CONF_ALLOW_INTERNAL_CHANNEL]
     if allow_internal and channel not in CHANNELS_INTERNAL:
         raise cv.Invalid(
@@ -60,36 +62,37 @@ def validate_ldo_config(config: ConfigType) -> ConfigType:
     return config
 
 
+LDO_SCHEMA = cv.COMPONENT_SCHEMA.extend(
+    {
+        cv.GenerateID(): cv.declare_id(EspLdo),
+        cv.Optional(CONF_VOLTAGE, default=2.7): validate_ldo_voltage,
+        cv.Optional(CONF_CHANNEL, default=0): cv.one_of(0, *CHANNELS, int=True),
+        cv.Optional(CONF_ADJUSTABLE, default=False): cv.boolean,
+        cv.Optional(CONF_ALLOW_INTERNAL_CHANNEL, default=False): cv.boolean,
+    }
+)
+
+
 CONFIG_SCHEMA = cv.All(
-    cv.ensure_list(
-        cv.All(
-            cv.COMPONENT_SCHEMA.extend(
-                {
-                    cv.GenerateID(): cv.declare_id(EspLdo),
-                    cv.Required(CONF_VOLTAGE): validate_ldo_voltage,
-                    cv.Required(CONF_CHANNEL): cv.one_of(*CHANNELS, int=True),
-                    cv.Optional(CONF_ADJUSTABLE, default=False): cv.boolean,
-                    cv.Optional(CONF_ALLOW_INTERNAL_CHANNEL, default=False): cv.boolean,
-                }
-            ),
-            validate_ldo_config,
-        )
-    ),
+    cv.ensure_list(cv.All(LDO_SCHEMA, validate_ldo_config)),
     cv.only_on_esp32,
     only_on_variant(supported=[VARIANT_ESP32P4]),
 )
 
 
 async def to_code(configs: list[ConfigType]) -> None:
-    for config in configs:
-        var = cg.new_Pvariable(config[CONF_ID], config[CONF_CHANNEL])
-        await cg.register_component(var, config)
+    cg.add_define("USE_ESP_LDO")
+    for config in configs or []:
+        var = await cg.new_component(config, config[CONF_CHANNEL])
+        cg.add(var.set_channel(config[CONF_CHANNEL]))
         voltage = config[CONF_VOLTAGE]
         if voltage == CONF_PASSTHROUGH:
-            cg.add(var.set_voltage(3300))
+            cg.add(var.set_voltage(CONF_PASSTHROUGH))
         else:
-            cg.add(var.set_voltage(int(round(voltage * 1000))))
+            cg.add(var.set_voltage(str(int(round(voltage * 1000)))))
         cg.add(var.set_adjustable(config[CONF_ADJUSTABLE]))
+        if config[CONF_ALLOW_INTERNAL_CHANNEL]:
+            cg.add(var.set_allow_internal(True))
 
 
 def final_validate(configs: list[ConfigType]) -> None:

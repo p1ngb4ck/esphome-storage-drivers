@@ -4,13 +4,18 @@ Every option of the drivers in this repository, with an example per variant. The
 [README.md](README.md); the `storage:` block and the `storage.*` actions are documented in
 [esphome-storage-interface](https://github.com/p1ngb4ck/esphome-storage-interface/blob/main/CONFIGURATION.md).
 
+"Needs our core" below: the part needs the ESPHome core or the package system of
+[esphome-package-manager](https://github.com/p1ngb4ck/esphome-package-manager). It works in `p1ngb4ck/esphome` `dev`,
+not through `external_components` on a stock ESPHome.
+
 - [`sd_storage`](#sd_storage) - SD cards
-- [`nfs_client`](#nfs_client) - NFS shares
-- [`ftp`](#ftp) - FTP / FTPS / TFTP clients, FTP and TFTP server
-- [`s3_client`](#s3_client) - S3 buckets
+- [`network_shares`](#network_shares) - the network shares, with
+  [`nfs_client`, `ftp_client`, `s3_client`, `smb_client`](#nfs_client-ftp_client-s3_client-smb_client)
+- [`ftp_server`](#ftp_server) - FTP, FTPS and TFTP server
 - [`binary_storage`](#binary_storage) - EEPROM, FRAM, MRAM, SPI flash, flash partitions, NVS
 - [`preferences`](#preferences) - preferences on a storage or an external NVS
 - [`spi`: pins from the NVS](#spi-pins-from-the-nvs)
+- [`esp_ldo`](#esp_ldo) - voltage regulators of the ESP32-P4
 - [`firmware_update`](#firmware_update)
 - [`store_yaml`](#store_yaml)
 
@@ -20,6 +25,8 @@ An SD card as a FAT (or exFAT) file system storage. `type: sd_mmc` (default) use
 ESP32-S31, ESP32-P4), `type: sd_spi` an SPI bus (every ESP32, ESP-IDF).
 
 ### SD-MMC
+
+Needs our core.
 
 | Option | Default | Description |
 |---|---|---|
@@ -34,6 +41,11 @@ ESP32-S31, ESP32-P4), `type: sd_spi` an SPI bus (every ESP32, ESP-IDF).
 | `cd_pin` | - | Card detect pin: insert and remove are handled at runtime. |
 | `format_on_mismatch` | `false` | Format a card whose file system does not match `file_system`. |
 | `file_system` | `auto` | Only with `esp32: ... advanced: enable_exfat: true`: `auto`, `fat32` or `exfat`. |
+| `power_ldo` | - | The `esp_ldo` that powers the card: the card waits for it and switches it. |
+| `power_ldo_channel`, `power_ldo_voltage` | `-1`, `passthrough` | With `esp_ldo:` in the configuration and no `power_ldo`: the channel the card takes itself. |
+| `power_pin` | - | Pin that switches the card's power. |
+| `power_pin_inverted` | `false` | Inverted power pin, for a pin set at runtime. |
+| `power_cycle` | - | How the card is switched off and on: `at_boot` (`true`), `off_time` (`300ms`), `settle_time` (`0ms`), `retries` after a failed mount (`1`, 0-5). |
 | `on_mounted`, `on_inserted`, `on_removed` | - | Automations for the card's state. |
 
 ```yaml
@@ -52,15 +64,16 @@ sd_storage:
 
 ### SPI
 
-The card's pins are the SPI bus pins (`clk_pin`, `mosi_pin`, `miso_pin` of `spi:`); only 1-bit mode.
+The card's pins are the SPI bus pins (`clk_pin`, `mosi_pin`, `miso_pin` of `spi:`); only 1-bit mode. The card must be
+the only device on its bus. Works on a stock ESPHome with `external_components`.
 
 | Option | Default | Description |
 |---|---|---|
-| `cs_pin` | - | Chip select (from `spi_device`). |
+| `cs_pin` | required | Chip select. |
 | `spi_id` | the only bus | The SPI bus, needed with more than one. It must be a hardware SPI bus. |
 | `data_rate` | the bus default | SPI clock. |
 | `mount_path`, `cd_pin`, `format_on_mismatch`, `file_system`, `on_*` | | as above |
-| `assume_exclusive_bus` | `false` | The card is the only device on its bus: its I/O may run on the storage worker's task. Refused when another device shares the bus. |
+| `assume_exclusive_bus` | `false` | Without effect: a card always has its bus alone. |
 
 ```yaml
 spi:
@@ -71,8 +84,23 @@ spi:
 sd_storage:
   type: sd_spi
   cs_pin: GPIO5
-  assume_exclusive_bus: true
 ```
+
+### SPI, set at runtime
+
+`type: sd_spi_runtime` (needs our core): a card on a bus of `spi:` with `nvs_pins`, whose pins are set on the device.
+Needs `preferences:`.
+
+| Option | Default | Description |
+|---|---|---|
+| `spi_id` | the only bus | The SPI bus. |
+| `cs_pin` | - | Chip select; may be left out and set at runtime. |
+| `mhz` | `10` | SPI clock in MHz, 0.4-40. |
+| `alternative_to` | - | An `sd_mmc` card with the same `mount_path`: one of the two is used, depending on the board. |
+| `mount_path`, `cd_pin`, `format_on_mismatch`, `file_system`, `on_*` | | as above |
+
+`sd_storage.spi_read` (`id`, `on_read`: `card`, `bus`, `cs_pin`, `frequency`, `board_slot`, `state`) and the condition
+`sd_storage.spi_bus_usable` (`id`, `bus`) are for a settings page.
 
 ### Actions and condition
 
@@ -89,114 +117,98 @@ sd_storage:
       - logger.log: card ready
 ```
 
-## `nfs_client`
+## `network_shares`
 
-NFS v3 exports as network storages. A list; every entry is one share.
+Needs our core. The list of network shares. A share is a record of the package system, kept in the device's NVS and
+entered at runtime; there are no YAML keys for shares. `network_shares:` has no options of its own.
 
-| Option | Default | Description |
-|---|---|---|
-| `server` | required | Host name or address of the NFS server. |
-| `export` | required | Exported path on the server. |
-| `mount_path` | required | Mount point on the device. |
-| `port` | `2049` | NFS port. |
-| `uid` / `gid` | `0` | User and group ID the device presents (0-65535). |
-| `auto_connect` | `true` | Connect when the network is up; `false` = only on `storage.mount`. |
+The record's list is `share` of `network_shares`. The package system's commands set and remove it:
+`package_record_set` (`name`: `network_shares`, `list`: `share`, `record`: the share's name, `field`, `value`) and
+`package_record_remove`. A changed share is unmounted and mounted again.
+
+| Field | Types | Default | Description |
+|---|---|---|---|
+| `type` | - | required | `nfs`, `ftp`, `tftp`, `s3` or `smb`. |
+| `host` | all | required | Host name or address of the server. |
+| `mount` | all | required | Mount point on the device (`/nas`). |
+| `port` | all | 2049, 21, 69, 443 (80 without TLS), 445 | Server port, in the order of the types. |
+| `path` | all but `tftp` | required but for `ftp` | NFS: the export. FTP: the folder on the server. S3: the bucket. SMB: the share's name. |
+| `user` / `secret` | `ftp`, `s3`, `smb` | required for `s3` | Login; S3: access key and secret key. |
+| `auto` | all | `true` | Connect when the network is up. |
+| `uid` / `gid` | `nfs` | `0` | User and group ID the device presents. |
+| `tls` | `ftp`, `s3` | `false`, `true` | FTPS (`AUTH TLS`); HTTPS. |
+| `tls_ca`, `tls_client_certificate` | `ftp`, `s3` | - | Certificate names of `cert_store`, see [esphome-cert-store](https://github.com/p1ngb4ck/esphome-cert-store/blob/main/CONFIGURATION.md). Without `tls_ca` the built-in CA bundle is used. |
+| `region` | `s3` | `us-east-1` | Signing region. |
+| `path_style` | `s3` | `true` | `host/bucket/key` addressing; `false` = `bucket.host/key`. |
+| `base_path` | `s3` | `/` | A prefix inside the bucket that is the storage's root. |
+| `domain` | `smb` | - | Domain of the login. |
+
+| Action / condition | Options |
+|---|---|
+| `network_shares.mount` / `network_shares.unmount` | `share`: mount or unmount it until the next start. |
+| `network_shares.read` | `share`, `on_read` (`state`: -1 unknown, 0 not made, 1 not mounted, 2 mounted, 3 stopping; `reason`). |
+| `network_shares.list` | `rows` (1-32 automations, one per share from `offset` on, with `share`, `state`, `reason`, `values`), `fields` (the fields in `values`; `summary` is a ready text), `offset` (`0`), `on_done` (`total`, `shown`). |
+| `network_shares.watch` | `on_change`: runs when a share changes. |
+| `network_shares.mounted` (condition) | `share` |
 
 ```yaml
+network_shares:
+
+button:
+  - platform: template
+    name: Mount NAS
+    on_press:
+      - network_shares.mount: nas
+```
+
+## `nfs_client`, `ftp_client`, `s3_client`, `smb_client`
+
+Need our core. Each mounts the shares of its type from `network_shares` as network storages; none has options of its
+own. Use only those you need.
+
+| Component | Share types |
+|---|---|
+| `nfs_client` | `nfs`: NFS v3 exports |
+| `ftp_client` | `ftp`: FTP and FTPS servers; `tftp`: TFTP servers (ESP32 only, no login, no TLS) |
+| `s3_client` | `s3`: S3 buckets (AWS, MinIO, Garage, ...), ESP-IDF |
+| `smb_client` | `smb`: SMB shares (Windows, Samba), ESP-IDF |
+
+```yaml
+package_manager:
+
+network_shares:
+
 nfs_client:
-  - id: media_share
-    server: nas.local
-    export: /srv/media
-    mount_path: /nfs
-    uid: 1000
-    gid: 1000
+
+s3_client:
 ```
 
-## `ftp`
+## `ftp_server`
 
-FTP, FTPS (explicit TLS) and TFTP servers as network storages, and an FTP server (with an optional TFTP server) that
-serves a local storage.
-
-### Clients
+Needs our core, and `network_services` of [esphome-network](https://github.com/p1ngb4ck/esphome-network). ESP32 only.
+Serves a storage folder over FTP; files go through the storage worker.
 
 | Option | Default | Description |
 |---|---|---|
-| `protocol` | `ftp` | `ftp` or `tftp` (TFTP: ESP32 only, no login, no TLS). |
-| `server` | required | Host name or address. |
-| `mount_path` | required | Mount point on the device. |
-| `port` | 21 (FTP), 69 (TFTP) | Server port. |
-| `username` / `password` | required for FTP | Login. |
-| `auto_connect` | `true` | Connect when the network is up. |
-| `auth_tls` | `false` | FTPS: `AUTH TLS` on the control and data connections (ESP-IDF). |
-| `ca`, `client_certificate`, `client_certificate_key` | - | TLS material, see [esphome-cert-store](https://github.com/p1ngb4ck/esphome-cert-store/blob/main/CONFIGURATION.md). Without `ca` the built-in CA bundle is used. |
-
-```yaml
-ftp:
-  clients:
-    - id: nas_ftp
-      server: nas.local
-      username: !secret ftp_user
-      password: !secret ftp_password
-      mount_path: /ftp
-      auth_tls: true
-    - protocol: tftp
-      server: 192.168.1.20
-      mount_path: /tftp
-```
-
-### Server
-
-ESP32 only. Serves a storage folder over FTP; files go through the storage worker.
-
-| Option | Default | Description |
-|---|---|---|
-| `root` | required | The served folder, a storage path such as `/sdcard`. |
-| `users` | required | 1-8 users: `username`, `password`, `access` (`read_only` (default) or `read_write`). |
+| `root` | `/` | The served folder, a storage path such as `/sdcard`; `/` = every storage. |
 | `port` | `21` | Control port. |
 | `max_sessions` | `2` | Simultaneous sessions, 1-4. |
-| `tftp` | - | A TFTP server on the same root: `port` (`69`), `access` (`read_only`), `max_file_size` (`1MB`, 512 B - 32 MB). |
+| `tls` | `false` | FTPS (`AUTH TLS`). |
+| `tls_certificate` | `""` | Name of the certificate and key in `cert_store`, needed for FTPS. |
+| `tftp` | - | A TFTP server on the same root: `enabled` (`false`), `port` (`69`), `access` (`read_only`), `max_file_size` (`1MB`, 512 B - 32 MB). |
+
+The users are records of the package system, as the shares are: list `user` of `ftp_server`, with the fields
+`password`, `access` (`read_only` (default) or `read_write`) and `root` (the folder the user is limited to).
 
 ```yaml
-ftp:
-  server:
-    root: /sdcard
-    users:
-      - username: admin
-        password: !secret ftp_admin_password
-        access: read_write
-      - username: guest
-        password: !secret ftp_guest_password
-    tftp:
-      access: read_only
-```
+package_manager:
 
-## `s3_client`
+network_services:
 
-An S3 bucket (AWS, MinIO, Garage, ...) as a network storage. A list; every entry is one bucket.
-
-| Option | Default | Description |
-|---|---|---|
-| `endpoint` | required | Host name of the S3 endpoint. |
-| `bucket` | required | Bucket name. |
-| `access_key` / `secret_key` | required | Credentials. |
-| `mount_path` | required | Mount point on the device. |
-| `region` | `us-east-1` | Signing region. |
-| `port` | 443 with TLS, else 80 | Endpoint port. |
-| `tls` | `true` | HTTPS. |
-| `path_style` | `true` | `endpoint/bucket/key` addressing; `false` = virtual-host style `bucket.endpoint/key`. |
-| `base_path` | `/` | A prefix inside the bucket that is the storage's root. |
-| `auto_connect` | `true` | Connect when the network is up. |
-| `ca`, `client_certificate`, `client_certificate_key` | - | TLS material from cert_store; without `ca` the built-in CA bundle. |
-
-```yaml
-s3_client:
-  - endpoint: minio.local
-    port: 9000
-    tls: false
-    bucket: panel
-    access_key: !secret s3_access_key
-    secret_key: !secret s3_secret_key
-    mount_path: /s3
+ftp_server:
+  root: /sdcard
+  tftp:
+    enabled: true
 ```
 
 ## `binary_storage`
@@ -215,6 +227,8 @@ or `nvs` (an ESP-IDF NVS, e.g. for preferences).
 | `onewire_eeprom` (`onewire`) | 1-Wire | `DS2431` |
 | `flash_partition` (`partition`) | the chip's own flash | - |
 | `nvs` | the chip's own flash | - |
+
+`spi_fram`, `spi_mram` and `onewire_eeprom` need our core; the other types do not.
 
 ### Common options of the chips
 
@@ -274,7 +288,7 @@ A LittleFS file system in a partition of the chip's own flash.
 | `mount_path` | `/littlefs` | Mount point. |
 | `auto_format` | `true` | Format when the partition holds no file system. |
 | `storage_name` | - | Name shown in file browsers. |
-| `pre_fill` | - | Files built into the partition image: a list of `source` (a file next to the YAML) and `target` (absolute path in the file system). |
+| `pre_fill` | - | Files built into the partition image: a list of `source` (a file next to the YAML) and `target` (absolute path in the file system). Together with `allow_partition_access` it needs our core. |
 
 ### NVS partition (`nvs`)
 
@@ -427,8 +441,9 @@ ESP32 only. Where flash preferences live, and their backup.
 | `use_internal_nvs` | `true` | `false`: the internal NVS is no preferences backend (it is still initialised for WiFi / Bluetooth). |
 | `keep_early` | - | Components that read their preferences before storages are up; their preferences stay in the early (RTC) store. |
 | `nvs_backup_dir` | - | With `nvs:`: the folder the NVS snapshot taken before a reset at boot is written to (`nvs-<result>-<config hash>.bin`). |
+| `initial_settings` | - | A preferences file read once from a storage: its name below the mount point, or `file` and `format` (`kv` or `json`). |
 
-With `external_nvs`, `safe_mode`'s boot counter stays in the RTC store, so a failing external chip cannot defeat it.
+With `external_nvs`, `safe_mode` needs `storage: rtc` for its boot counter, so a failing external chip cannot defeat it.
 `use_internal_nvs: false` needs `external_nvs`; preferences read before the external store is up then return
 their defaults unless their component is listed in `keep_early`.
 
@@ -448,6 +463,7 @@ Back up and restore preferences, every entry with its NVS key and type.
 | `device` + `address` | - | A raw storage and an address: the entries as stored. |
 | `preferences` | all | Only the preferences of these components. |
 | `reboot` | `false` | Import only: restart afterwards. |
+| `on_done` / `on_error` | - | Automations with the `path`. |
 
 Exactly one of `path` and `device`.
 
@@ -527,7 +543,8 @@ preferences:
 
 ## `spi`: pins from the NVS
 
-ESP32 only. A bus's pins are read from the internal NVS at boot (one firmware for boards with different wiring).
+ESP32 only; needs our core. A bus's pins are read from the internal NVS at boot (one firmware for boards with
+different wiring); `clk_pin`, `mosi_pin` and `miso_pin` may then be left out.
 
 | Option | Default | Description |
 |---|---|---|
@@ -546,10 +563,30 @@ spi:
       namespace: board
 ```
 
+With the keys `clk_pin: clk`, `mosi_pin: mosi` and `miso_pin: miso` in `nvs_pins`, and `preferences:`, the pins can be
+set on the device:
+
+| Action | Options |
+|---|---|
+| `spi.bus_save` | `bus` (the bus's ID), `clk`, `mosi` (GPIO numbers), `miso` (`-1` = none), `on_saved`, `on_error` (`error`). |
+| `spi.bus_remove` | `bus`, `on_removed`, `on_error`. |
+| `spi.bus_read` | `bus`, `on_read` (`clk`, `mosi`, `miso`, `board`, `configured`), `on_error`. |
+
+## `esp_ldo`
+
+ESP32-P4: the chip's adjustable voltage regulators, as in ESPHome, with these changes.
+
+| Option | Default | Description |
+|---|---|---|
+| `channel` | `0` | The regulator's channel; `0` = none, for a channel set at runtime. |
+| `voltage` | `2.7` | Output voltage or `passthrough`. |
+
+The actions `esp_ldo.turn_off` and `esp_ldo.turn_on` (the ID) switch a regulator.
+
 ## `firmware_update`
 
 Updates the main firmware from a file on a storage, non-blocking (the image is read through the storage worker), with
-an optional JSON manifest (version, name, summary, MD5).
+an optional JSON manifest (version, name, summary, MD5). Needs our core: the `ota` changes of esphome-package-manager.
 
 | Option | Default | Description |
 |---|---|---|
@@ -590,4 +627,4 @@ button:
           path: /sdcard/config.yaml
 ```
 
-`raw: true` on the action writes the compressed blob as it is.
+`raw: true` on the action writes the compressed blob as it is; `on_done` and `on_error` (`path`) run afterwards.

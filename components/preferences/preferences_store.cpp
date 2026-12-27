@@ -3,7 +3,7 @@
 #if defined(USE_ESP32) && (defined(USE_PREFERENCES_BACKUP) || defined(USE_ESP32_PREFERENCES_STORAGE))
 
 #include "esphome/components/storage/storage.h"
-#ifdef USE_PREFERENCES_BACKUP
+#if defined(USE_PREFERENCES_BACKUP) || defined(USE_ESP32_PREFERENCES_STORAGE)
 #include "esphome/components/binary_storage/nvs_store.h"
 #endif
 #ifdef USE_ESP32_PREFERENCES_STORAGE
@@ -44,6 +44,18 @@ storage::KeyValueStorage *get_backup_store() {
   return s_external;
 #endif
 }
+
+bool backup_store_ready() { return s_external == nullptr || s_external->is_initialized(); }
+
+#ifdef USE_ESP32_PREFERENCES_STORAGE
+storage::KeyValueStorage *settings_store() {
+  auto *external = static_cast<binary_storage::NVSStore *>(s_external);
+  if (external != nullptr && external->is_initialized() && external->get_partition_label() != nullptr)
+    return external;
+  static binary_storage::NVSStore s_default;
+  return &s_default;
+}
+#endif
 
 }  // namespace esphome::preferences
 

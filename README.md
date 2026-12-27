@@ -2,15 +2,18 @@
 
 ## Purpose
 Storage drivers for [esphome-storage-interface](https://github.com/p1ngb4ck/esphome-storage-interface): SD cards, NFS,
-FTP / FTPS / TFTP, S3, EEPROM / FRAM / MRAM / SPI flash and flash partitions, preferences on a storage or an external
-NVS with its guard, firmware updates from a storage, the firmware's YAML embedded.
+FTP / FTPS / TFTP, S3 and SMB shares, an FTP / TFTP server, EEPROM / FRAM / MRAM / SPI flash and flash partitions,
+preferences on a storage or an external NVS with its guard, firmware updates from a storage, the firmware's YAML
+embedded.
 
 ## How it works
 Every driver registers its storage with the storage interface under a mount path (`/sdcard`, `/nfs`, `/ftp`, ...);
 every consumer of the interface (file actions, the web server's file browser, players) then works with it. File I/O
-runs on the storage interface's worker task. Network storages (`nfs_client`, `ftp`, `s3_client`) connect when the
-network is up; `ftp` and `s3_client` take TLS material from `cert_store`. `binary_storage` turns memory chips and
-flash areas into raw, LittleFS, key-value or NVS storages; `preferences` and `nvs` build on those.
+runs on the storage interface's worker task. Network shares are entered on the device: `network_shares` keeps them as
+records of the package system, and `nfs_client`, `ftp_client`, `s3_client` and `smb_client` mount those of their type
+when the network is up; there are no YAML keys for shares. `ftp_client`, `ftp_server` and `s3_client` take TLS
+certificates by name from `cert_store`. `binary_storage` turns memory chips and flash areas into raw, LittleFS,
+key-value or NVS storages; `preferences` and `nvs` build on those.
 
 ## Quick start
 Chips: ESP32, ESP32-S2, ESP32-S3, ESP32-P4
@@ -24,23 +27,25 @@ external_components:
     components: [sd_storage, binary_storage, spi]
   - {source: github://p1ngb4ck/esphome-storage-interface@main, components: [storage]}
   - {source: github://p1ngb4ck/esphome-esp32-platform@main, components: [esp32]}
-spi: {clk_pin: GPIO18, mosi_pin: GPIO21, miso_pin: GPIO14}
-sd_storage: [{type: sd_spi, cs_pin: GPIO13}]
-binary_storage: [{type: spi_flash, cs_pin: GPIO5, regions: [{format: littlefs, mount_path: /flash}]}]
+spi:
+  - {id: sd_bus, clk_pin: GPIO18, mosi_pin: GPIO21, miso_pin: GPIO14}
+  - {id: flash_bus, clk_pin: GPIO6, mosi_pin: GPIO7, miso_pin: GPIO15}
+storage:
+sd_storage: [{type: sd_spi, spi_id: sd_bus, cs_pin: GPIO13}]
+binary_storage:
+  - {type: spi_flash, spi_id: flash_bus, cs_pin: GPIO5, regions: [{format: littlefs, mount_path: /flash}]}
 ```
 
-Use your board's pins. SD-MMC (1 / 4 bit) on ESP32-S3 / -P4 / -S31: `clk_pin`, `cmd_pin`, `data0_pin`... instead
-of `type: sd_spi`. `nfs_client`, `ftp`, `s3_client` need a network (esphome-network); `ftp` and `s3_client` also
-esphome-cert-store `[cert_store]`.
+Use your board's pins; an SD card needs its SPI bus for itself. SD-MMC (`type: sd_mmc`), the network shares, the FTP
+server and some other parts need more than a stock ESPHome: see [what needs `p1ngb4ck/esphome` `dev`](#catalog).
 
 ## Main options
 | Option | What it does | Default |
 |---|---|---|
 | [`sd_storage: type`](CONFIGURATION.md#sd_storage) | `sd_mmc` (S3, S31, P4) or `sd_spi` (every ESP32) | `sd_mmc` |
 | [`sd_storage: mount_path`, `cd_pin`](CONFIGURATION.md#sd_storage) | mount point; card detect at runtime | `/sdcard` |
-| [`nfs_client: server`, `export`](CONFIGURATION.md#nfs_client) | an NFS v3 export as a network storage | required |
-| [`ftp: clients` / `server`](CONFIGURATION.md#ftp) | FTP / FTPS / TFTP clients; FTP (+ TFTP) server | - |
-| [`s3_client: endpoint`, `bucket`](CONFIGURATION.md#s3_client) | an S3 bucket as a network storage | required |
+| [`network_shares`](CONFIGURATION.md#network_shares) | the shares of NFS, FTP, S3 and SMB, entered on the device | - |
+| [`ftp_server: root`, `tls`](CONFIGURATION.md#ftp_server) | the served folder; FTPS | `/`, `false` |
 | [`binary_storage: regions`](CONFIGURATION.md#binary_storage) | raw, littlefs, kv or nvs parts of a chip | one raw |
 | [`preferences: external_nvs`](CONFIGURATION.md#preferences) | flash preferences in an external NVS region | - |
 | [`nvs: on_upgrade`](CONFIGURATION.md#nvs) | NVS guard policy after an upgrade | `invalidate_changed` |
@@ -48,42 +53,72 @@ esphome-cert-store `[cert_store]`.
 
 ## Catalog
 - Components (folder on main, configuration):
-  - `sd_storage`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/sd_storage),
+  - `sd_storage`: SD cards on SD-MMC or SPI;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/sd_storage),
     [configuration](CONFIGURATION.md#sd_storage)
-  - `nfs_client`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/nfs_client),
-    [configuration](CONFIGURATION.md#nfs_client)
-  - `ftp`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/ftp),
-    [configuration](CONFIGURATION.md#ftp)
-  - `s3_client`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/s3_client),
-    [configuration](CONFIGURATION.md#s3_client)
-  - `binary_storage`:
+  - `network_shares`: the list of network shares, kept on the device;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/network_shares),
+    [configuration](CONFIGURATION.md#network_shares)
+  - `nfs_client`: mounts NFS v3 shares;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/nfs_client),
+    [configuration](CONFIGURATION.md#nfs_client-ftp_client-s3_client-smb_client)
+  - `ftp_client`: mounts FTP, FTPS and TFTP servers;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/ftp_client),
+    [configuration](CONFIGURATION.md#nfs_client-ftp_client-s3_client-smb_client)
+  - `s3_client`: mounts S3 buckets;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/s3_client),
+    [configuration](CONFIGURATION.md#nfs_client-ftp_client-s3_client-smb_client)
+  - `smb_client`: mounts SMB (Windows, Samba) shares;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/smb_client),
+    [configuration](CONFIGURATION.md#nfs_client-ftp_client-s3_client-smb_client)
+  - `ftp_server`: serves a storage over FTP, FTPS and TFTP;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/ftp_server),
+    [configuration](CONFIGURATION.md#ftp_server). `ftp_client` and `ftp_server` replace the former `ftp`
+  - `binary_storage`: memory chips and flash areas as storages;
     [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/binary_storage),
     [configuration](CONFIGURATION.md#binary_storage)
-  - `spi`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/spi),
+  - `spi`: the SPI buses, with pins from the NVS and one owner per bus where a device needs it;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/spi),
     [configuration](CONFIGURATION.md#spi-pins-from-the-nvs)
-  - `esp_ldo` (ESP32-P4):
-    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/esp_ldo)
-  - `preferences`:
+  - `esp_ldo` (ESP32-P4): the chip's voltage regulators, switchable at runtime;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/esp_ldo),
+    [configuration](CONFIGURATION.md#esp_ldo)
+  - `preferences`: where preferences are kept, their backup and first settings;
     [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/preferences),
     [configuration](CONFIGURATION.md#preferences)
-  - `nvs`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/nvs),
+  - `nvs`: checks at every boot which firmware wrote the NVS;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/nvs),
     [configuration](CONFIGURATION.md#nvs)
-  - `firmware_update`:
+  - `firmware_update`: updates the firmware from a file on a storage;
     [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/firmware_update),
     [configuration](CONFIGURATION.md#firmware_update)
-  - `store_yaml`: [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/store_yaml),
+  - `store_yaml`: the configuration's YAML inside the firmware;
+    [folder](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main/components/store_yaml),
     [configuration](CONFIGURATION.md#store_yaml)
 - Branches ([`main`](https://github.com/p1ngb4ck/esphome-storage-drivers/tree/main) = the whole topic):
   [`pr/sd-storage`][b-sd], [`pr/nfs-client`][b-nfs], [`pr/ftp`][b-ftp], [`pr/ftp-client`][b-ftpc] (stale),
   [`pr/s3-client`][b-s3], [`pr/firmware-update`][b-fw], [`pr/store-yaml`][b-yaml], [`pr/spi-nvs-pins`][b-spi],
   [`pr/binary-storage`][b-bin], [`pr/esp32-nvs-ready`][b-ready], [`pr/esp32-nvs-defaults`][b-def],
   [`pr/esp32-nvs-actions`][b-act], [`pr/preferences-storage`][b-pref], [`pr/nvs`][b-nvs]
-- Needed repos: [esphome-storage-interface](https://github.com/p1ngb4ck/esphome-storage-interface) (storage),
-  [esphome-esp32-platform](https://github.com/p1ngb4ck/esphome-esp32-platform) (esp32);
-  for network storages [esphome-network](https://github.com/p1ngb4ck/esphome-network), for `ftp` / `s3_client`
-  [esphome-cert-store](https://github.com/p1ngb4ck/esphome-cert-store) (cert_store)
+- Needs, always: [esphome-storage-interface](https://github.com/p1ngb4ck/esphome-storage-interface) (`storage`) and
+  [esphome-esp32-platform](https://github.com/p1ngb4ck/esphome-esp32-platform) (`esp32`)
+- Needs the ESPHome core or the package system of
+  [esphome-package-manager](https://github.com/p1ngb4ck/esphome-package-manager); works in `p1ngb4ck/esphome` `dev`,
+  not through `external_components` on a stock ESPHome:
+  - `sd_storage` with `type: sd_mmc` or `sd_spi_runtime`; `type: sd_spi` does not need it
+  - `binary_storage` with `spi_fram`, `spi_mram` or `onewire_eeprom`; the I2C chips, `spi_flash`, `flash_partition`
+    and `nvs` do not need it
+  - `spi` with `nvs_pins`
+  - `network_shares`, `nfs_client`, `ftp_client`, `s3_client`, `smb_client`, `ftp_server`. They also use
+    [esphome-network](https://github.com/p1ngb4ck/esphome-network) (`network`, for `ftp_server` also
+    `network_services`), [esphome-uart-tcp](https://github.com/p1ngb4ck/esphome-uart-tcp) (`socket`) and
+    [esphome-cert-store](https://github.com/p1ngb4ck/esphome-cert-store) (`cert_store`: FTP and S3), all part of `dev`
+  - `firmware_update`, and `pre_fill` of `binary_storage` together with `allow_partition_access`: the `ota` changes
 - USB and optical drives: [esphome-usb-drivers](https://github.com/p1ngb4ck/esphome-usb-drivers)
-- All topics together: `github://p1ngb4ck/esphome@dev`
+- The package system's part of these components is in
+  [esphome-package-manager](https://github.com/p1ngb4ck/esphome-package-manager) (`patches/`).
+- All topics together: [`p1ngb4ck/esphome`](https://github.com/p1ngb4ck/esphome) `dev`, installed as the ESPHome (see
+  [Branches](#branches))
 
 [b-sd]: https://github.com/p1ngb4ck/esphome-storage-drivers/tree/pr/sd-storage
 [b-nfs]: https://github.com/p1ngb4ck/esphome-storage-drivers/tree/pr/nfs-client
@@ -105,9 +140,8 @@ esphome-cert-store `[cert_store]`.
 # Detailed version
 
 Storage drivers for the ESPHome storage interface
-([esphome-storage-interface](https://github.com/p1ngb4ck/esphome-storage-interface)): SD cards, NFS shares,
-FTP / FTPS / TFTP servers (and an FTP / TFTP server on the device), S3 buckets, EEPROM / FRAM / MRAM / SPI flash
-chips and flash partitions, preferences on a storage or an external NVS, firmware updates from a storage, and the
+([esphome-storage-interface](https://github.com/p1ngb4ck/esphome-storage-interface)): SD cards, NFS, FTP / FTPS / TFTP,
+S3 and SMB shares (and an FTP / TFTP server on the device), EEPROM / FRAM / MRAM / SPI flash chips and flash partitions, preferences on a storage or an external NVS, firmware updates from a storage, and the
 firmware's own YAML embedded for recovery. Every storage appears under its mount path (`/sdcard`, `/nfs`, `/ftp`,
 ...) and works with every consumer of the interface: file actions, the web server's file browser, players.
 
@@ -115,13 +149,13 @@ USB drives and optical drives are in [esphome-usb-drivers](https://github.com/p1
 
 ## Examples
 
-An SD card in 4-bit SD-MMC mode (ESP32-S3, ESP32-P4); `storage` comes from esphome-storage-interface, `esp32` from
-esphome-esp32-platform, `esp_ldo` (ESP32-P4 only) and the other drivers of the examples below from this repository:
+An SPI flash chip as a LittleFS file system; `storage` comes from esphome-storage-interface, `esp32` from
+esphome-esp32-platform:
 
 ```yaml
 external_components:
   - source: github://p1ngb4ck/esphome-storage-drivers@main
-    components: [sd_storage, nfs_client, binary_storage, spi, esp_ldo]
+    components: [sd_storage, binary_storage, spi, esp_ldo]
   - source: github://p1ngb4ck/esphome-storage-interface@main
     components: [storage]
   - source: github://p1ngb4ck/esphome-esp32-platform@main
@@ -129,27 +163,6 @@ external_components:
 
 storage:
 
-sd_storage:
-  clk_pin: GPIO43
-  cmd_pin: GPIO44
-  data0_pin: GPIO39
-  data1_pin: GPIO40
-  data2_pin: GPIO41
-  data3_pin: GPIO42
-```
-
-An NFS share beside it (needs a network, e.g. from [esphome-network](https://github.com/p1ngb4ck/esphome-network)):
-
-```yaml
-nfs_client:
-  - server: 192.168.1.10
-    export: /srv/share
-    mount_path: /nfs
-```
-
-An SPI flash chip as a LittleFS file system:
-
-```yaml
 spi:
   clk_pin: GPIO18
   mosi_pin: GPIO23
@@ -164,27 +177,55 @@ binary_storage:
         mount_path: /flash
 ```
 
-Use your board's pins and your server's address.
+An SD card in 4-bit SD-MMC mode (ESP32-S3, ESP32-P4), with `p1ngb4ck/esphome` `dev` installed as the ESPHome (no
+`external_components`):
+
+```yaml
+storage:
+
+sd_storage:
+  clk_pin: GPIO43
+  cmd_pin: GPIO44
+  data0_pin: GPIO39
+  data1_pin: GPIO40
+  data2_pin: GPIO41
+  data3_pin: GPIO42
+```
+
+NFS and SMB shares, with the same install; the shares themselves are entered on the device
+([network_shares](CONFIGURATION.md#network_shares)):
+
+```yaml
+package_manager:
+
+network_shares:
+
+nfs_client:
+
+smb_client:
+```
+
+Use your board's pins.
 
 ## More
 
 **[CONFIGURATION.md](CONFIGURATION.md)** has every option of every driver with an example per variant:
 
-- `sd_storage`: SD-MMC (1 / 4 bit) and SPI, card detect, exFAT, actions
-- `nfs_client`, `ftp` (FTP / FTPS / TFTP clients, FTP and TFTP server), `s3_client`
+- `sd_storage`: SD-MMC (1 / 4 bit) and SPI, card detect, card power, exFAT, actions
+- `network_shares` with `nfs_client`, `ftp_client`, `s3_client`, `smb_client`: the fields of a share, actions
+- `ftp_server`: FTP, FTPS and TFTP server, its users
 - `binary_storage`: I2C EEPROM and FRAM, SPI flash, FRAM and MRAM, 1-Wire EEPROM, flash partitions, NVS partitions;
   regions as raw, LittleFS, key-value or NVS; pre-filled files
-- `preferences`: preferences on a storage or an external NVS, export and import
-- `spi`: bus pins from the NVS
+- `preferences`: preferences on a storage or an external NVS, first settings, export and import
+- `spi`: bus pins from the NVS; `esp_ldo`
 - `firmware_update`, `store_yaml`
 
-`ftp` and `s3_client` always need `cert_store` from
-[esphome-cert-store](https://github.com/p1ngb4ck/esphome-cert-store) (also without TLS); their TLS certificates come
-from there.
+`ftp_client`, `ftp_server` and `s3_client` load `cert_store` from
+[esphome-cert-store](https://github.com/p1ngb4ck/esphome-cert-store); their TLS certificates come from there.
 
 ## Branches
 
-One branch per component or change; `main` contains every branch. Base: ESPHome `dev` at `994a87176f`.
+One branch per component or change; `main` contains every branch. Base: ESPHome `dev` at `d09d54a773`.
 
 | Branch | Change | Chips | Needs |
 |---|---|---|---|
@@ -219,12 +260,15 @@ One branch per component or change; `main` contains every branch. Base: ESPHome 
 
 `pr/storage` is in [esphome-storage-interface](https://github.com/p1ngb4ck/esphome-storage-interface),
 `pr/cert-store` in [esphome-cert-store](https://github.com/p1ngb4ck/esphome-cert-store); `pr/esp32-nvs-ready` is a
-branch of this repository. `firmware_update` and
-`binary_storage`'s pre-fill with partition access build on reworked `ota` partition handling that is not published
-yet.
+branch of this repository. `firmware_update` and `binary_storage`'s pre-fill with partition access build on the `ota`
+changes of [esphome-package-manager](https://github.com/p1ngb4ck/esphome-package-manager). The branches `pr/ftp`,
+`pr/nfs-client` and `pr/s3-client` still have their shares in the YAML; on `main` the shares are in `network_shares` and
+`ftp` is split into `ftp_client` and `ftp_server`.
 
-All topics together: `github://p1ngb4ck/esphome@dev`. `external_components` replaces components only; the ESPHome
-core of the build host stays as installed.
+All topics together: [`p1ngb4ck/esphome`](https://github.com/p1ngb4ck/esphome) `dev` is ESPHome with every topic and the
+package system. Its components need its own core, so install it as the ESPHome
+(`pip install https://github.com/p1ngb4ck/esphome/archive/dev.zip`), not as a source of `external_components`, which
+replaces components only.
 
 ## License
 

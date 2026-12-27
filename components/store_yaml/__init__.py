@@ -19,6 +19,7 @@ from esphome.const import (
     CONF_API,
     CONF_DEFAULTS,
     CONF_ID,
+    CONF_ON_ERROR,
     CONF_PACKAGES,
     CONF_PATH,
     CONF_RAW,
@@ -40,11 +41,11 @@ from esphome.types import ConfigType
 _LOGGER = logging.getLogger(__name__)
 
 CODEOWNERS = ["@bdraco"]
-DEPENDENCIES = ["api"]
 DOMAIN = "store_yaml"
 
 CONF_INCLUDE_SECRETS = "include_secrets"
 CONF_ALLOW_UNENCRYPTED = "allow_unencrypted"
+CONF_ON_DONE = "on_done"
 
 store_yaml_ns = cg.esphome_ns.namespace("store_yaml")
 StoreYamlComponent = store_yaml_ns.class_("StoreYamlComponent", cg.Component)
@@ -96,6 +97,8 @@ _DECLARATIONS = frozenset({"variables", "parameters"})
 _BIND_KEY_RE = re.compile(r"[0-9A-F]{32}")
 # A quoted string or a number: a lambda without one cannot spell a credential.
 _LITERAL_RE = re.compile(r"""["']|(?<![\w.])\d""")
+# The font shorthand `gfonts://Family@weight` has the shape of URL userinfo but holds none.
+_URL_USERINFO_RE = re.compile(r"(?<!(?<![\w+.$}-])gfonts)" + URL_USERINFO_RE.pattern)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -109,7 +112,7 @@ CONFIG_SCHEMA = cv.Schema(
 def _final_validate(config: ConfigType) -> None:
     """Require an API encryption key unless ``allow_unencrypted`` is set."""
     full = fv.full_config.get()
-    if noise.static_encryption_key(full.get(CONF_API, {})) is not None:
+    if CONF_API not in full or noise.static_encryption_key(full.get(CONF_API, {})) is not None:
         return
     if config.get(CONF_ALLOW_UNENCRYPTED):
         _LOGGER.warning(
@@ -396,7 +399,7 @@ def _check_sensitive_usage(
             if not is_key and any(
                 SUBSTITUTION_VARIABLE_PROG.sub("", userinfo) not in ("", ":")
                 or not references_verified(userinfo, scope)
-                for userinfo in URL_USERINFO_RE.findall(text)
+                for userinfo in _URL_USERINFO_RE.findall(text)
             ):
                 unverified.append(f"{where} in {rel} (a URL with credentials)")
             elif (
@@ -818,6 +821,8 @@ EXPORT_ACTION_SCHEMA = cv.All(
             cv.GenerateID(): cv.use_id(StoreYamlComponent),
             cv.Required(CONF_PATH): cv.templatable(cv.string_strict),
             cv.Optional(CONF_RAW, default=False): cv.boolean,
+            cv.Optional(CONF_ON_DONE): automation.validate_automation(single=True),
+            cv.Optional(CONF_ON_ERROR): automation.validate_automation(single=True),
         }
     ),
 )
@@ -836,4 +841,12 @@ async def store_yaml_export_to_code(config, action_id, template_arg, args):
     cg.add(var.set_path(template_))
     cg.add(var.set_raw(config[CONF_RAW]))
     cg.add_define("USE_STORE_YAML_EXPORT")
+    if done_conf := config.get(CONF_ON_DONE):
+        await automation.build_automation(
+            var.get_done_trigger(), [(cg.std_string, "path")], done_conf
+        )
+    if error_conf := config.get(CONF_ON_ERROR):
+        await automation.build_automation(
+            var.get_error_trigger(), [(cg.std_string, "path")], error_conf
+        )
     return var
