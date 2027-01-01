@@ -6,6 +6,7 @@
 #include <cstring>
 #include <cstdio>
 #include <memory>
+#include <esp_heap_caps.h>
 #include "esphome/components/storage/fatfs_select.h"
 #include "esphome/components/storage/storage.h"
 
@@ -53,6 +54,39 @@ StorageError fresult_to_storage_error(FRESULT res, bool for_rmdir, bool writing)
     default:
       return writing ? StorageError::STORAGE_ERROR_WRITE_ERROR : StorageError::STORAGE_ERROR_READ_ERROR;
   }
+}
+
+#if !FF_FS_TINY && FF_USE_DYN_BUFFER
+// Largest PSRAM cache line, as for the SDMMC bounce buffer
+static constexpr size_t FIL_BUF_ALIGN = 128;
+#endif
+
+// Newer ESP-IDF FatFs leaves FIL::buf to the caller; older ones own it.
+static FRESULT fatfs_open(FIL *fp, const TCHAR *path, BYTE mode) {
+#if !FF_FS_TINY && FF_USE_DYN_BUFFER
+  fp->buf = static_cast<BYTE *>(heap_caps_aligned_alloc(FIL_BUF_ALIGN, FF_MAX_SS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (fp->buf == nullptr)
+    return FR_NOT_ENOUGH_CORE;
+  const FRESULT res = f_open(fp, path, mode);
+  if (res != FR_OK && fp->buf != nullptr) {
+    heap_caps_free(fp->buf);
+    fp->buf = nullptr;
+  }
+  return res;
+#else
+  return f_open(fp, path, mode);
+#endif
+}
+
+static FRESULT fatfs_close(FIL *fp) {
+  const FRESULT res = f_close(fp);
+#if !FF_FS_TINY && FF_USE_DYN_BUFFER
+  if (fp->buf != nullptr) {
+    heap_caps_free(fp->buf);
+    fp->buf = nullptr;
+  }
+#endif
+  return res;
 }
 
 bool SdStorageBase::build_full_path_(const char *rel_path, char *buf, size_t buf_size) const {
@@ -286,7 +320,7 @@ storage::StorageError SdStorageBase::flush_open_handles_() {
       continue;
     if (pool[i].use_fatfs) {
       ESP_LOGW(TAG_BASE, "File still open at unmount, closing: %s", pool[i].path);
-      if (f_close(&pool[i].fil) != FR_OK)
+      if (fatfs_close(&pool[i].fil) != FR_OK)
         err = storage::StorageError::STORAGE_ERROR_READ_ERROR;
       pool[i].use_fatfs = false;
     } else if (pool[i].file != nullptr) {
@@ -331,7 +365,7 @@ storage::StorageError SdStorageBase::open(const char *path, storage::FileHandle 
       (this->get_capabilities() & storage::StorageCaps::STORAGE_CAP_DMA_STREAM) != 0) {
     char fatfs_path[(ESP_VFS_PATH_MAX + CONFIG_FATFS_MAX_LFN + 1)];
     if (this->build_fatfs_path_(path, fatfs_path, sizeof(fatfs_path)) &&
-        f_open(&h->fil, fatfs_path, FA_READ | FA_OPEN_EXISTING) == FR_OK) {
+        fatfs_open(&h->fil, fatfs_path, FA_READ | FA_OPEN_EXISTING) == FR_OK) {
       h->use_fatfs = true;
       h->in_use = true;
       h->path = h->path_buf;
@@ -380,7 +414,7 @@ storage::StorageError SdStorageBase::close(storage::FileHandle *handle) {
   if (h->use_fatfs) {
     // FatFs read handle (opened read-only): no dirty data to flush, so a close failure is a read-side
     // fault, not a truncation.
-    if (f_close(&h->fil) != FR_OK)
+    if (fatfs_close(&h->fil) != FR_OK)
       err = storage::StorageError::STORAGE_ERROR_READ_ERROR;
     h->use_fatfs = false;
   } else if (h->file != nullptr) {
