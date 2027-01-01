@@ -465,7 +465,8 @@ Back up and restore preferences, every entry with its NVS key and type.
 | `reboot` | `false` | Import only: restart afterwards. |
 | `on_done` / `on_error` | - | Automations with the `path`. |
 
-Exactly one of `path` and `device`.
+Exactly one of `path` and `device`. Both actions work in the background; the next action runs when the job has ended,
+after `on_done` or `on_error`.
 
 ```yaml
 - preferences.export:
@@ -627,4 +628,5 @@ button:
           path: /sdcard/config.yaml
 ```
 
-`raw: true` on the action writes the compressed blob as it is; `on_done` and `on_error` (`path`) run afterwards.
+`raw: true` on the action writes the compressed blob as it is. The export works in the background; `on_done` or
+`on_error` (`path`) and the next action run when all files are closed.
