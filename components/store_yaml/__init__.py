@@ -769,6 +769,10 @@ def write_recovered_files(files: dict[str, bytes], out_dir: Path) -> list[Path]:
 
 async def to_code(config: ConfigType) -> None:
     cg.add_define("USE_STORE_YAML")
+    if "storage" in CORE.loaded_integrations:
+        from esphome.components.storage import request_storage_worker
+
+        request_storage_worker()
 
     # A fresh parse captures only user files and refills the secret registry.
     discovered = yaml_util.discover_user_yaml_files(CORE.config_path)
@@ -829,7 +833,7 @@ EXPORT_ACTION_SCHEMA = cv.All(
     "store_yaml.export_to_storage",
     ExportToStorageAction,
     EXPORT_ACTION_SCHEMA,
-    synchronous=True,
+    synchronous=False,
 )
 async def store_yaml_export_to_code(config, action_id, template_arg, args):
     parent = await cg.get_variable(config[CONF_ID])

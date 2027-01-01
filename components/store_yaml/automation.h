@@ -17,12 +17,17 @@ template<typename... Ts> class ExportToStorageAction : public Action<Ts...> {
   TEMPLATABLE_VALUE(std::string, path)
   void set_raw(bool raw) { this->raw_ = raw; }
 
-  void play(Ts... x) override {
+  void play_complex(const Ts &...x) override {
+    this->num_running_++;
     const std::string path = this->path_.value(x...);
-    this->parent_->export_to_storage(path.c_str(), this->raw_);
+    auto finish = [this, x...](bool ok) { this->play_next_(x...); };
+    if (!this->parent_->export_to_storage(path.c_str(), this->raw_, finish))
+      finish(false);
   }
 
  protected:
+  void play(const Ts &...x) override {}
+
   StoreYamlComponent *parent_;
   bool raw_{false};
 };
